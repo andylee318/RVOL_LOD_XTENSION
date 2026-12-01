@@ -110,14 +110,20 @@ def run_screener(rvol_min: float = 25.0):
             previous_close = float(close_ser.iloc[-2])
             pct_change = ((latest_close - previous_close) / previous_close) * 100
 
-            # Condition 1: Price > 20
-            if latest_close <= 20:
+            # Condition 1: Price $20..$3000 (same as KY Indicator: close >= 20 and close < 3000)
+            if latest_close < 20 or latest_close >= 3000:
                 continue
 
             sma50_close = close_ser.rolling(window=50).mean().iloc[-1]
             sma50_vol = vol_ser.rolling(window=50).mean().iloc[-1]
 
             if pd.isna(sma50_close) or pd.isna(sma50_vol) or sma50_vol == 0:
+                continue
+
+            # Condition 1b: 50-day avg dollar volume >= $20M
+            # (same as KY Indicator: dollarVolM = ta.sma(volume, 50) * close / 1e6 >= 20)
+            dollar_vol_m = sma50_vol * latest_close / 1_000_000
+            if dollar_vol_m < 20:
                 continue
 
             # ATR(14)

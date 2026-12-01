@@ -121,8 +121,10 @@ def run_screener(rvol_min: float = 25.0):
                 continue
 
             # Condition 1b: 50-day avg dollar volume >= $20M
-            # (same as KY Indicator: dollarVolM = ta.sma(volume, 50) * close / 1e6 >= 20)
-            dollar_vol_m = sma50_vol * latest_close / 1_000_000
+            # = 50-day avg volume x 50-day avg close (both already computed above).
+            # Uses the 50-day avg close instead of the latest close because this
+            # script runs in the first 30 minutes after the open.
+            dollar_vol_m = sma50_vol * sma50_close / 1_000_000
             if dollar_vol_m < 20:
                 continue
 

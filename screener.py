@@ -5,6 +5,10 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 import yfinance as yf
 import requests
+import os
+import sys
+import time
+import datetime
 
 # Cleaned Known Stocks list extracted directly from Streamlit code
 KNOWN_STOCKS = [
@@ -290,6 +294,73 @@ def send_telegram_notification(matches):
     print(f"Successfully sent {len(messages)} message(s) to Telegram for {len(matches)} matching stock(s).")
 
 
+# ---------------- Finviz heatmap (same approach as screenshot_and_send.py) ----------------
+FINVIZ_MAP_URL = "https://finviz.com/map"
+HEATMAP_VIEWPORT = {"width": 1600, "height": 1200}
+HEATMAP_SETTLE_SECONDS = 12
+HEATMAP_LOAD_TIMEOUT_MS = 30000
+
+STEALTH_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+)
+STEALTH_INIT_SCRIPT = "Object.defineProperty(navigator, 'webdriver', { get: () => undefined });"
+
+
+def send_finviz_heatmap():
+    """Screenshot the Finviz S&P 500 map and send it as a Telegram photo.
+    Never fails the job: the RVol list has already been sent by this point."""
+    bot_token = os.environ.get("TELEGRAM_BOT_TOKEN")
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID")
+    if not bot_token or not chat_id:
+        print("Skipping heatmap: missing TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID.")
+        return
+
+    try:
+        from playwright.sync_api import sync_playwright
+    except ImportError:
+        print("Skipping heatmap: playwright is not installed.")
+        return
+
+    img_bytes = None
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch()
+            page = browser.new_page(
+                viewport=HEATMAP_VIEWPORT,
+                user_agent=STEALTH_USER_AGENT,
+                locale="en-US",
+            )
+            page.add_init_script(STEALTH_INIT_SCRIPT)
+            page.goto(FINVIZ_MAP_URL, wait_until="domcontentloaded",
+                      timeout=HEATMAP_LOAD_TIMEOUT_MS)
+            time.sleep(HEATMAP_SETTLE_SECONDS)  # map keeps rendering after DOM load
+            img_bytes = page.screenshot()
+            browser.close()
+    except Exception as e:
+        print(f"Finviz heatmap capture failed: {e} -- skipping.")
+        return
+
+    if not img_bytes:
+        print("Finviz heatmap screenshot was empty -- skipping.")
+        return
+
+    now_et = datetime.datetime.now(MARKET_TZ).strftime("%Y-%m-%d %H:%M ET")
+    try:
+        resp = requests.post(
+            f"https://api.telegram.org/bot{bot_token}/sendPhoto",
+            data={"chat_id": chat_id, "caption": f"🗺️ S&P 500 Map {now_et}"},
+            files={"photo": ("finviz_map.png", img_bytes, "image/png")},
+            timeout=60,
+        )
+        if resp.status_code != 200:
+            print(f"Telegram heatmap send FAILED: {resp.status_code} {resp.text}")
+        else:
+            print("Sent Finviz heatmap to Telegram.")
+    except Exception as e:
+        print(f"Telegram heatmap send raised an exception: {e}")
+
+
 if __name__ == "__main__":
     if not is_market_open_now():
         print("Market closed right now (ET) — skipping.")
@@ -300,3 +371,4 @@ if __name__ == "__main__":
 
     results = run_screener(rvol_min)
     send_telegram_notification(results)
+    send_finviz_heatmap()
